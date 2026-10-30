@@ -2,23 +2,10 @@
 import XCTest
 
 final class SymSpellTests: XCTestCase {
-    override func setUpWithError() throws {
-        // Put setup code here. This method is called before the invocation of each test method in the class.
-    }
-
-    override func tearDownWithError() throws {
-        // Put teardown code here. This method is called after the invocation of each test method in the class.
-    }
-
-    private func loadFromDictionaryFile() async -> SymSpell? {
+    private func loadFromDictionaryFile() async throws -> SymSpell {
         let symSpell = SymSpell(maxDictionaryEditDistance: 2, prefixLength: 3)
-
-        guard let path = Bundle.module.url(forResource: "frequency_dictionary_en_82_765", withExtension: "txt") else {
-            return nil
-        }
-
-        try? await symSpell.loadDictionary(from: path, termIndex: 0, countIndex: 1, termCount: 82765)
-
+        let path = try XCTUnwrap(Bundle.module.url(forResource: "frequency_dictionary_en_82_765", withExtension: "txt"))
+        try await symSpell.loadDictionary(from: path, termIndex: 0, countIndex: 1, termCount: 82765)
         return symSpell
     }
 
@@ -123,11 +110,8 @@ final class SymSpellTests: XCTestCase {
         XCTAssertEqual(0, result.count)
     }
     
-    func testComplete() async {
-        guard let symSpell = await loadFromDictionaryFile() else {
-            XCTFail()
-            return
-        }
+    func testComplete() async throws {
+        let symSpell = try await loadFromDictionaryFile()
         
         var result = symSpell.complete("yeste")
         XCTAssert(result.count == 4)
@@ -168,11 +152,8 @@ final class SymSpellTests: XCTestCase {
         
     }
 
-    func testEnglishWordCorrection() async {
-        guard let symSpell = await loadFromDictionaryFile() else {
-            XCTFail()
-            return
-        }
+    func testEnglishWordCorrection() async throws {
+        let symSpell = try await loadFromDictionaryFile()
 
         let sentences = [
             "tke",
@@ -189,18 +170,15 @@ final class SymSpellTests: XCTestCase {
         XCTAssert(symSpell.lookup(sentences[4], verbosity: .closest).first?.term == "know")
     }
 
-    func testEnglishCompoundCorrection() async {
-        guard let symSpell = await loadFromDictionaryFile() else {
-            XCTFail()
-            return
-        }
+    func testEnglishCompoundCorrection() async throws {
+        let symSpell = try await loadFromDictionaryFile()
 
         guard let path = Bundle.module.url(forResource: "frequency_bigramdictionary_en_243_342", withExtension: "txt") else {
             XCTFail()
             return
         }
 
-        try? await symSpell.loadBigramDictionary(from: path)
+        try await symSpell.loadBigramDictionary(from: path)
 
         let sentences = [
             "whereis th elove hehad dated forImuch of thepast who couqdn'tread in sixthgrade and ins pired him",
@@ -215,11 +193,8 @@ final class SymSpellTests: XCTestCase {
         XCTAssertEqual(symSpell.lookupCompound(sentences[3]).first?.term, "can you read this message despite the horrible spelling mistakes")
     }
 
-    func testSegmenting() async {
-        guard let symSpell = await loadFromDictionaryFile() else {
-            XCTFail()
-            return
-        }
+    func testSegmenting() async throws {
+        let symSpell = try await loadFromDictionaryFile()
 
         let sentences = [
             "thequickbrownfoxjumpsoverthelazydog",

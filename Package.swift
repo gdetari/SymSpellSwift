@@ -19,13 +19,23 @@ let package = Package(
             name: "SymSpellSwift"),
         .executableTarget(
             name: "Benchmark",
-            dependencies: ["SymSpellSwift"]),
+            dependencies: ["SymSpellSwift"],
+            resources: [
+                .copy("frequency_dictionary_en_30_000.txt"),
+                .copy("frequency_dictionary_en_82_765.txt"),
+                .copy("frequency_dictionary_en_500_000.txt"),
+                .copy("noisy_query_en_1000.txt")
+            ]),
         .testTarget(
             name: "SymSpellSwiftTests",
             dependencies: ["SymSpellSwift"],
             resources: [
                 .process("Resources")
             ]
+        ),
+        .testTarget(
+            name: "SymSpellSwiftPublicAPITests",
+            dependencies: ["SymSpellSwift"]
         )
     ]
 )

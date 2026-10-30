@@ -69,9 +69,8 @@ WordSegmentation divides a string into words by inserting missing spaces at appr
 - Misspelled words are corrected and do not prevent segmentation.
 - Existing spaces are allowed and considered for optimum segmentation.
 - SymSpell.WordSegmentation uses a Triangular Matrix approach instead of the conventional Dynamic Programming: It uses an array instead of a dictionary for memoization, loops instead of recursion and incrementally optimizes prefix strings instead of remainder strings.
-- The Triangular Matrix approach is faster than the Dynamic Programming approach. It has a lower memory consumption, better scaling (constant O(1) memory consumption vs. linear O(n)) and is GC friendly.
-- While each string of length n can be segmented into 2^n−1 possible compositions,
-SymSpell.WordSegmentation has a linear runtime O(n) to find the optimum composition.
+- This Swift implementation keeps scores in a ring buffer bounded by the longest dictionary word. Character boundaries and predecessor links use memory proportional to the input length, and the output strings are reconstructed once.
+- For a fixed dictionary and maximum word length, the number of candidate segments grows linearly with input length. Each candidate still requires lookup and scoring; total memory includes the input, predecessor links, corrected parts, and output.
 
 ### Examples:
 ```diff
@@ -101,18 +100,85 @@ SymSpell.WordSegmentation has a linear runtime O(n) to find the optimum composit
 - Applications beyond Natural Language processing, e.g. segmenting DNA sequence into words
 
 ## Swift implementation
-Current implementation builds on the original SymSpell, but uses Swift best practices and modern paradigms to achieve the same results with even better performance.
+The Swift implementation uses unrestricted Damerau–Levenshtein distance over extended
+grapheme clusters. The linear-space worker implements
+[Zhao and Sahni's LS_DL2 algorithm](https://doi.org/10.1186/s12859-019-3184-8),
+using O(m + n) working space and O(mn) time. Fuzzy lookup reuses the query character
+array, row buffers and last-occurrence table within each call. Equal strings return
+zero before allocating distance buffers. Unicode deletes preserve the original character tokens:
+joining the remaining characters must not change which tokens can be removed next.
+Length-based pruning is restricted to printable ASCII queries.
+
+Dictionary records hold a term, frequency, and cached character count. A string-keyed
+map resolves exact matches, while delete buckets refer to records through stable word
+IDs. Single-ID buckets use four-byte tagged entries. Larger buckets keep up to four
+IDs in headers allocated in blocks of 4,096; additional IDs use `UInt32` arrays.
+Word or list IDs beyond the 31-bit limit widen storage to `Int` without truncation. Additions
+preserve posting order without rebuilding the index. Bulk loading reuses a bounded delete set and queue
+for printable ASCII prefixes. Unicode prefixes use token-preserving backtracking and
+deduplicate index keys. Temporary storage is released after loading.
+Zero-distance dictionaries store whole prefixes without generating
+unused one-edit deletes. The default two-column format has a direct parser with a
+generic fallback. Capacity is reserved only after an accepted row.
+
+Segmentation precomputes character boundaries and stores scores and predecessor links
+instead of copying growing output strings into each candidate state. Inputs without
+ASCII spaces skip per-candidate space replacement. Plain-text ingestion enumerates
+words directly, avoiding a temporary token array for each line. Completion uses
+UTF-8 prefix comparisons, preserving Unicode-scalar prefix matching. Sufficiently
+long prefixes narrow candidates through existing delete buckets; shorter prefixes
+scan the word records. Matching suggestions are sorted by frequency. New words,
+frequency changes, and canonically equivalent spelling changes remain visible. Equal-frequency completions retain
+insertion order in this implementation, but that ordering is not part of the public
+API contract.
+
+Adding words and updating frequencies remain supported after loading a dictionary.
+Loading and updates perform no posting compaction or completion-index sorting.
+Memory comparisons should distinguish live heap allocations from resident set size
+(RSS), the memory currently resident in RAM, and peak RSS, the highest resident
+size reached during a process's lifetime.
 
 ## Usage
+
+From an asynchronous context:
 
 ```swift
 let symSpell = SymSpell(maxDictionaryEditDistance: 2, prefixLength: 3)
 if let path = Bundle.main.url(forResource: "frequency_dictionary_en_82_765", withExtension: "txt") {
-  try? symSpell.loadDictionary(from: path, termIndex: 0, countIndex: 1, termCount: 82765)
+  try await symSpell.loadDictionary(from: path, termIndex: 0, countIndex: 1, termCount: 82765)
 }
 
-let results = symSpell.lookup("intermedaite")
+let results = symSpell.lookup("intermedaite", verbosity: .closest)
 
 print(results.first?.term)
 ```
+
+## Testing
+
+```sh
+swift test
+swift test -c release
+```
+
+
+## Benchmarking
+
+Build in dedicated performance directories, separate from tests, then run each
+configuration in a fresh process:
+
+```sh
+swift build -c release --product Benchmark --scratch-path /tmp/symspell-perf-before
+/tmp/symspell-perf-before/release/Benchmark --dictionary 82k --distance 2 --prefix 7 --repetitions 3 --output /tmp/symspell-before.json
+# After a change, rebuild and run the same configuration:
+swift build -c release --product Benchmark --scratch-path /tmp/symspell-perf-after
+/tmp/symspell-perf-after/release/Benchmark --dictionary 82k --distance 2 --prefix 7 --repetitions 3 --output /tmp/symspell-after.json
+```
+
+`--dictionary` accepts `30k`, `82k`, or `500k`. The other defaults are distance 2,
+prefix length 7, and three timed repetitions. `--output` is optional; without it,
+the benchmark only prints results. Use `--help` to display the options. Keep generated
+reports outside the repository: timings and memory measurements are machine-specific.
+Add `--load-only` to skip query warm-ups and workloads when measuring loading.
+Keep these build directories exclusive to benchmarks so they do not inherit
+`-enable-testing` from tests.
 

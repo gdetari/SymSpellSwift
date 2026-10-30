@@ -6,9 +6,8 @@
 // Copyright (c) 2024 Gabor Detari. All rights reserved.
 //
 
-import Foundation
-
-/// Spelling suggestion returned from lookup
+/// Spelling suggestion returned from lookup. Equality and hashing include all fields.
+/// Comparison orders by distance, descending frequency, then term.
 public struct SuggestItem: Comparable, Hashable {
     /// The suggested correctly spelled word
     public var term = ""
@@ -18,10 +17,8 @@ public struct SuggestItem: Comparable, Hashable {
     public var count = 0
 
     public static func < (lhs: SuggestItem, rhs: SuggestItem) -> Bool {
-        lhs.distance == rhs.distance ? lhs.count > rhs.count: lhs.distance < rhs.distance
-    }
-
-    public static func == (lhs: SuggestItem, rhs: SuggestItem) -> Bool {
-        lhs.term == rhs.term
+        if lhs.distance != rhs.distance { return lhs.distance < rhs.distance }
+        if lhs.count != rhs.count { return lhs.count > rhs.count }
+        return lhs.term < rhs.term
     }
 }
